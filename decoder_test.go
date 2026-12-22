@@ -5,7 +5,9 @@ package yamlplate
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 
@@ -113,4 +115,61 @@ func TestDecodeDeduplicatesErrors(t *testing.T) {
 	err := dec.Decode(&a)
 	require.Error(t, err)
 	require.Equal(t, 1, strings.Count(err.Error(), `no variable substitution defined for "ORG"`))
+}
+
+func TestDecodeStream(t *testing.T) {
+	t.Parallel()
+	dec := NewDecoderV3(strings.NewReader("---\nid: ${ONE}\n---\nid: ${TWO}\n"))
+	dec.Options = Options{Variables: map[string]string{"ONE": "first", "TWO": "second"}}
+
+	for _, expect := range []string{"first", "second"} {
+		doc := map[string]string{}
+		require.NoError(t, dec.Decode(&doc))
+		require.Equal(t, expect, doc["id"])
+	}
+	require.ErrorIs(t, dec.Decode(&map[string]string{}), io.EOF)
+}
+
+func TestDecodeLongLine(t *testing.T) {
+	t.Parallel()
+	// A line longer than the 64 KB a bufio.Scanner takes.
+	long := strings.Repeat("x", 200*1024)
+	dec := NewDecoder(strings.NewReader("---\nlong: " + long + "${END}\nlast: ${END}"))
+	dec.Options = Options{Variables: map[string]string{"END": "end"}}
+
+	doc := map[string]string{}
+	require.NoError(t, dec.Decode(&doc))
+	require.Equal(t, long+"end", doc["long"])
+	require.Equal(t, "end", doc["last"])
+}
+
+// failingReader returns its data and then an error that is not io.EOF.
+type failingReader struct {
+	data io.Reader
+	err  error
+}
+
+func (f *failingReader) Read(p []byte) (int, error) {
+	n, err := f.data.Read(p)
+	if errors.Is(err, io.EOF) {
+		return n, f.err
+	}
+	return n, err
+}
+
+func TestDecodeReadError(t *testing.T) {
+	t.Parallel()
+	errBroken := errors.New("broken source")
+	dec := NewDecoder(&failingReader{strings.NewReader("---\nid: ${VAL}\n"), errBroken})
+	dec.Options = Options{Variables: map[string]string{"VAL": "x"}}
+	// The yaml decoder reports the error of its input without wrapping it.
+	require.ErrorContains(t, dec.Decode(&map[string]string{}), errBroken.Error())
+}
+
+func TestDecodeInvalidYaml(t *testing.T) {
+	t.Parallel()
+	// The decoder gives up on the first line and never reads the rest.
+	dec := NewDecoder(strings.NewReader("{ ${VAL}\n" + strings.Repeat("id: x\n", 100000)))
+	dec.Options = Options{Variables: map[string]string{"VAL": "]"}}
+	require.Error(t, dec.Decode(&map[string]string{}))
 }
