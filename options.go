@@ -35,7 +35,18 @@ type Options struct {
 	// then data, whatever it holds it cannot change the structure of the
 	// document. It needs yaml.v3.
 	ValuesOnly bool
+
+	// MaxLineLength is the longest line, in bytes, a decoder reads from
+	// its source, which it otherwise would read into memory until its
+	// next line feed. Reading a longer line fails with ErrLineTooLong.
+	// Zero is DefaultMaxLineLength, a negative value no limit. It does
+	// not apply to Unmarshal, whose data is in memory already.
+	MaxLineLength int
 }
+
+// DefaultMaxLineLength is the longest line a decoder reads when its options
+// do not set MaxLineLength: 1 MiB.
+const DefaultMaxLineLength = 1 << 20
 
 type DecoderOption func(*Options)
 

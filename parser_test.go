@@ -128,3 +128,18 @@ func TestUnmarshalLineBreaks(t *testing.T) {
 	require.Equal(t, "bob", sut.Name)
 	require.True(t, sut.Admin)
 }
+
+func TestUnmarshalLongLine(t *testing.T) {
+	t.Parallel()
+	// The data is in memory already: its lines have no length limit.
+	long := strings.Repeat("x", 2*DefaultMaxLineLength)
+	for _, valuesOnly := range []bool{false, true} {
+		sut := map[string]string{}
+		require.NoError(t, Unmarshal(
+			[]byte("long: "+long+"\nlast: ${END}\n"), &sut, WithUnmarshalerVersion("3"),
+			WithValuesOnly(valuesOnly), WithVariables(map[string]string{"END": "end"}),
+		))
+		require.Len(t, sut["long"], len(long))
+		require.Equal(t, "end", sut["last"])
+	}
+}

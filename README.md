@@ -61,6 +61,11 @@ symbols table, both `decoder.Decode` and `Unmarshal()` will return an error.
 To write a literal `${VAR}` escape it with a second dollar sign: `$${VAR}` is
 not a variable and is read as `${VAR}`.
 
+The decoders read their source a line at a time and refuse a line longer than
+`Options.MaxLineLength` (1 MiB when not set, no limit when negative) with
+`ErrLineTooLong`, instead of reading a source that never ends its line into
+memory.
+
 ## Values are template text
 
 The decoders and `Unmarshal()` write the values into the YAML text before it is

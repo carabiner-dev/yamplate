@@ -17,7 +17,7 @@ const lineBreaks = "\n\r\u0085\u2028\u2029"
 
 // expandingReader reads its source line by line, expanding the variables of
 // each line as it is read. Lines are expanded in the goroutine that reads, so
-// the reader needs no synchronization, and they have no length limit.
+// the reader needs no synchronization.
 type expandingReader struct {
 	src *bufio.Reader
 
@@ -34,7 +34,14 @@ type expandingReader struct {
 
 	// err is the error that ended the source, io.EOF at its end.
 	err error
+
+	// unlimited reads lines of any length, whatever the options say.
+	unlimited bool
 }
+
+// ErrLineTooLong is the error of a decoder that reads a line longer than
+// Options.MaxLineLength.
+var ErrLineTooLong = errors.New("line is longer than the maximum line length")
 
 func newExpandingReader(src io.Reader, opts *Options) *expandingReader {
 	return &expandingReader{
@@ -54,9 +61,9 @@ func (r *expandingReader) Read(p []byte) (int, error) {
 			return 0, r.err
 		}
 
-		// ReadString returns the data it read together with the error that
-		// stopped it: the last line of a source has no line break.
-		line, err := r.src.ReadString('\n')
+		// A line comes together with the error that stopped the read: the
+		// last line of a source has no line break.
+		line, err := r.readLine()
 		r.err = err
 		if line == "" {
 			continue
@@ -83,6 +90,31 @@ func (r *expandingReader) Read(p []byte) (int, error) {
 	n := copy(p, r.pending)
 	r.pending = r.pending[n:]
 	return n, nil
+}
+
+// readLine reads the source up to and including the next line feed. It stops
+// with ErrLineTooLong, and no data, at a line longer than the options allow:
+// a source that never ends its line would otherwise be read into memory
+// without bound.
+func (r *expandingReader) readLine() (string, error) {
+	limit := r.opts.MaxLineLength
+	if limit == 0 {
+		limit = DefaultMaxLineLength
+	}
+
+	var line []byte
+	for {
+		// ReadSlice returns at most a buffer of data, with ErrBufferFull
+		// when the line goes on.
+		chunk, err := r.src.ReadSlice('\n')
+		line = append(line, chunk...)
+		if !r.unlimited && limit > 0 && len(line) > limit {
+			return "", fmt.Errorf("%w (%d bytes)", ErrLineTooLong, limit)
+		}
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return string(line), err
+		}
+	}
 }
 
 // checkValues returns an error for each variable of the line whose value has
@@ -113,6 +145,8 @@ func (r *expandingReader) takeErrors() []error {
 // expand reads all of in, returning it with its variables expanded.
 func expand(in io.Reader, opts *Options) ([]byte, error) {
 	r := newExpandingReader(in, opts)
+	// The data to expand is in memory already.
+	r.unlimited = true
 	out, err := io.ReadAll(r)
 	if err != nil {
 		return nil, err
