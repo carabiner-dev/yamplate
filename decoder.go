@@ -23,6 +23,17 @@ type DecoderV3 struct {
 	*yaml3.Decoder
 	Options Options
 	reader  *expandingReader
+
+	// knownFields records the setting of the yaml decoder, to apply it
+	// when decoding values only.
+	knownFields bool
+}
+
+// KnownFields makes keys of the document with no field in the struct being
+// decoded into an error, as in the yaml.v3 decoder.
+func (d *DecoderV3) KnownFields(enable bool) {
+	d.knownFields = enable
+	d.Decoder.KnownFields(enable)
 }
 
 type yamlDecoder interface {

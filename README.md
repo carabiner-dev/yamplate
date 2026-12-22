@@ -74,8 +74,37 @@ reading a variable with such a value is an error. To allow them set
 `Options.AllowLineBreaks` in a decoder or pass `WithLineBreaks(true)` to
 `Unmarshal()`.
 
-To substitute values from an untrusted source, parse the YAML first and expand
-its strings with `Expand()`, which treats values as plain data.
+## Substituting values only
+
+With yaml.v3, the `ValuesOnly` option turns this around: the YAML is parsed
+first and variables are expanded in its scalar values only. A value is then
+data: whatever it holds, it cannot change the structure of the document. Use it
+whenever a value may come from a source you do not control.
+
+```golang
+dec := yaml.NewDecoderV3(reader)
+dec.Options.Variables = vars
+dec.Options.ValuesOnly = true
+
+// or: yaml.Unmarshal(data, &out, yaml.WithUnmarshalerVersion("3"),
+//         yaml.WithValuesOnly(true), yaml.WithVariables(vars))
+```
+
+In this mode:
+
+- Mapping keys and comments are never expanded, and a comment may name a
+  variable that is not defined.
+- The template has to be valid YAML before substitution. In a flow collection
+  quote the references, their braces are otherwise read as a flow mapping:
+  `{name: "${USER}"}`, `["${ORG}"]`.
+- An unquoted value made of variables is typed from what it expands to, as if
+  it had been written in the document: `port: ${PORT}` is a number when `PORT`
+  is `8080` and null when it is empty. Quote it (`"${PORT}"`) to keep a string.
+- Values may contain line breaks.
+- Use the decoder's `KnownFields()` method to refuse unknown keys.
+
+You can also parse the YAML yourself and expand its strings with `Expand()`,
+see below.
 
 ## Expanding strings
 

@@ -20,6 +20,17 @@ func Unmarshal(in []byte, out interface{}, optsFncs ...DecoderOption) error {
 		f(&opts)
 	}
 
+	if opts.ValuesOnly {
+		if opts.UnmarshalerVersion != "3" {
+			return errValuesOnlyVersion
+		}
+		doc := yaml3.Node{}
+		if err := yaml3.Unmarshal(in, &doc); err != nil {
+			return err
+		}
+		return decodeValues(&doc, out, &opts, false)
+	}
+
 	replaced, err := expand(bytes.NewReader(in), &opts)
 	if err != nil {
 		return err
@@ -38,12 +49,22 @@ func Unmarshal(in []byte, out interface{}, optsFncs ...DecoderOption) error {
 // Decode reads the yaml data from the configured reader and decodes the YAML
 // data using a real yaml decoder to z
 func (d *DecoderV2) Decode(z any) error {
+	if d.Options.ValuesOnly {
+		return errValuesOnlyVersion
+	}
 	return replaceAndDecode(z, d.Decoder, d.reader)
 }
 
 // Decode reads the yaml data from the configured reader and decodes the YAML
 // data using a real yaml decoder to z
 func (d *DecoderV3) Decode(z any) error {
+	if d.Options.ValuesOnly {
+		doc := yaml3.Node{}
+		if err := d.Decoder.Decode(&doc); err != nil {
+			return err
+		}
+		return decodeValues(&doc, z, &d.Options, d.knownFields)
+	}
 	return replaceAndDecode(z, d.Decoder, d.reader)
 }
 

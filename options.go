@@ -29,6 +29,12 @@ type Options struct {
 	// line break can add keys to the document: by default, reading a
 	// variable with such a value is an error.
 	AllowLineBreaks bool
+
+	// ValuesOnly parses the YAML before substituting, expanding variables
+	// in its scalar values only: not in keys, not in comments. A value is
+	// then data, whatever it holds it cannot change the structure of the
+	// document. It needs yaml.v3.
+	ValuesOnly bool
 }
 
 type DecoderOption func(*Options)
@@ -57,5 +63,14 @@ func WithUnmarshalerVersion(version string) DecoderOption {
 func WithLineBreaks(allow bool) DecoderOption {
 	return func(opts *Options) {
 		opts.AllowLineBreaks = allow
+	}
+}
+
+// WithValuesOnly parses the YAML before substituting, expanding variables in
+// its scalar values only, where a value is data and cannot change the
+// structure of the document. It needs yaml.v3 (see WithUnmarshalerVersion).
+func WithValuesOnly(yesno bool) DecoderOption {
+	return func(opts *Options) {
+		opts.ValuesOnly = yesno
 	}
 }

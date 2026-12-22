@@ -62,6 +62,12 @@ func (r *expandingReader) Read(p []byte) (int, error) {
 			continue
 		}
 
+		// Values are expanded after parsing: pass the source on as it is.
+		if r.opts.ValuesOnly {
+			r.pending = []byte(line)
+			continue
+		}
+
 		// A line using a value that is not allowed is passed on as written.
 		if errs := r.checkValues(line); len(errs) > 0 {
 			r.errs = append(r.errs, errs...)
