@@ -8,16 +8,10 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"regexp"
-	"strings"
 
 	yaml2 "gopkg.in/yaml.v2"
 	yaml3 "gopkg.in/yaml.v3"
 )
-
-// variableRegex is compiled at initialization: a lazy nil-check assignment
-// would be a data race when decoders run in concurrent goroutines.
-var variableRegex = regexp.MustCompile(`\$\{\s*([-A-Z0-9a-z_]+)\s*\}`)
 
 // Unmarshal emulates the yaml Unmarshal method but adding support for
 // template substitutions.
@@ -31,10 +25,9 @@ func Unmarshal(in []byte, out interface{}, optsFncs ...DecoderOption) error {
 	scanner := bufio.NewScanner(bytes.NewReader(in))
 	errs := []error{}
 	for scanner.Scan() {
-		subs := extractLineVariables(scanner.Text())
-		line, ee := replaceSusbstitutions(scanner.Text(), &opts.Variables, subs)
-		errs = append(errs, ee...)
-		replacedin += line + "\n"
+		expanded := Expand(scanner.Text(), opts.Variables)
+		errs = append(errs, expanded.unknownErrors()...)
+		replacedin += expanded.Value + "\n"
 	}
 
 	if err := errors.Join(dedupeErrors(errs)...); err != nil {
@@ -49,26 +42,6 @@ func Unmarshal(in []byte, out interface{}, optsFncs ...DecoderOption) error {
 	default:
 		return fmt.Errorf("invalid yaml parser version (need to be 2 or 3)")
 	}
-}
-
-// replaceSusbstitutions takes a string, a translation table and a substitution
-// map and replaces the template entries with the values in the substitution map.
-// It returs errors for all failed substitutions.
-//
-//nolint:gocritic // Yes we want a pointer here
-func replaceSusbstitutions(line string, vars *map[string]string, subs []varSub) (string, []error) {
-	errs := []error{}
-	var value string
-	var ok bool
-
-	for _, sub := range subs {
-		if value, ok = (*vars)[sub.Name]; !ok {
-			errs = append(errs, fmt.Errorf("no variable substitution defined for %q", sub.Name))
-			continue
-		}
-		line = strings.Replace(line, sub.Replace, value, 1)
-	}
-	return line, errs
 }
 
 // Decode reads the yaml data from the configured reader and decodes the YAML
@@ -90,14 +63,11 @@ func replaceAndDecode(z any, yd yamlDecoder, pts *decoderIoPointers, opts *Optio
 
 	go func() {
 		for pts.scanner.Scan() {
-			line := pts.scanner.Text()
-
 			// Replace the lines as we read them
-			subs := extractLineVariables(line)
-			line, errs := replaceSusbstitutions(line, &opts.Variables, subs)
-			varErrs = append(varErrs, errs...)
+			expanded := Expand(pts.scanner.Text(), opts.Variables)
+			varErrs = append(varErrs, expanded.unknownErrors()...)
 
-			if _, err := pts.writer.Write([]byte(line + "\n")); err != nil {
+			if _, err := pts.writer.Write([]byte(expanded.Value + "\n")); err != nil {
 				varErrs = append(varErrs, fmt.Errorf("writing susbtituted line %w", err))
 				return
 			}
@@ -127,23 +97,4 @@ func dedupeErrors(errs []error) []error {
 		}
 	}
 	return result
-}
-
-type varSub struct {
-	Name    string
-	Replace string
-}
-
-// extractLineVariables reads a string and locates the template variable
-// substitutions a list of variable names and the string to replace.
-func extractLineVariables(line string) []varSub {
-	res := variableRegex.FindAllStringSubmatch(line, -1)
-	ret := make([]varSub, 0, len(res))
-	for _, m := range res {
-		ret = append(ret, varSub{
-			Name:    m[1],
-			Replace: m[0],
-		})
-	}
-	return ret
 }
