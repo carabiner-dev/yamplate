@@ -41,6 +41,13 @@ func TestUnmarshal(t *testing.T) {
 			false,
 		},
 		{
+			"escaped",
+			"---\nid: test\nsub: $${TEST}\n",
+			map[string]any{"id": "test", "sub": "${TEST}"},
+			[]DecoderOption{},
+			false,
+		},
+		{
 			"missing-value",
 			"---\nid: test\nn: 3\nsub: ${TEST}\nsub2: ${ MOAR_TEST }",
 			map[string]any{"id": "test", "n": "3", "sub": "OK", "sub2": "YES"},
