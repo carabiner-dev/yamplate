@@ -4,7 +4,6 @@
 package yamlplate
 
 import (
-	"bufio"
 	"io"
 
 	yaml2 "gopkg.in/yaml.v2"
@@ -16,19 +15,14 @@ type Decoder = DecoderV2
 
 type DecoderV2 struct {
 	*yaml2.Decoder
-	Options  Options
-	pointers decoderIoPointers
+	Options Options
+	reader  *expandingReader
 }
 
 type DecoderV3 struct {
 	*yaml3.Decoder
-	Options  Options
-	pointers decoderIoPointers
-}
-
-type decoderIoPointers struct {
-	scanner *bufio.Scanner
-	writer  *io.PipeWriter
+	Options Options
+	reader  *expandingReader
 }
 
 type yamlDecoder interface {
@@ -40,28 +34,18 @@ func NewDecoder(original io.Reader) *Decoder {
 	return NewDecoderV2(original)
 }
 
-// NewDecoderYaml3 emulates the NewDecoder method from the YAML packages.
+// NewDecoderV2 emulates the NewDecoder method of gopkg.in/yaml.v2.
 func NewDecoderV2(original io.Reader) *DecoderV2 {
-	r, w := io.Pipe()
-	return &DecoderV2{
-		Decoder: yaml2.NewDecoder(r),
-		Options: defaultOptions,
-		pointers: decoderIoPointers{
-			scanner: bufio.NewScanner(original),
-			writer:  w,
-		},
-	}
+	d := &DecoderV2{Options: defaultOptions}
+	d.reader = newExpandingReader(original, &d.Options)
+	d.Decoder = yaml2.NewDecoder(d.reader)
+	return d
 }
 
-// NewDecoderYaml3 emulates the NewDecoder method from the YAML packages.
+// NewDecoderV3 emulates the NewDecoder method of gopkg.in/yaml.v3.
 func NewDecoderV3(original io.Reader) *DecoderV3 {
-	r, w := io.Pipe()
-	return &DecoderV3{
-		Decoder: yaml3.NewDecoder(r),
-		Options: defaultOptions,
-		pointers: decoderIoPointers{
-			scanner: bufio.NewScanner(original),
-			writer:  w,
-		},
-	}
+	d := &DecoderV3{Options: defaultOptions}
+	d.reader = newExpandingReader(original, &d.Options)
+	d.Decoder = yaml3.NewDecoder(d.reader)
+	return d
 }

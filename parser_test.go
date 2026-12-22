@@ -48,6 +48,13 @@ func TestUnmarshal(t *testing.T) {
 			false,
 		},
 		{
+			"no-final-line-break",
+			"id: test\nsub: ${TEST}",
+			map[string]any{"id": "test", "sub": "OK"},
+			[]DecoderOption{WithVariables(map[string]string{"TEST": "OK"}), WithUnmarshalerVersion("3")},
+			false,
+		},
+		{
 			"missing-value",
 			"---\nid: test\nn: 3\nsub: ${TEST}\nsub2: ${ MOAR_TEST }",
 			map[string]any{"id": "test", "n": "3", "sub": "OK", "sub2": "YES"},

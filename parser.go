@@ -4,7 +4,6 @@
 package yamlplate
 
 import (
-	"bufio"
 	"bytes"
 	"errors"
 	"fmt"
@@ -21,24 +20,16 @@ func Unmarshal(in []byte, out interface{}, optsFncs ...DecoderOption) error {
 		f(&opts)
 	}
 
-	replacedin := ""
-	scanner := bufio.NewScanner(bytes.NewReader(in))
-	errs := []error{}
-	for scanner.Scan() {
-		expanded := Expand(scanner.Text(), opts.Variables)
-		errs = append(errs, expanded.unknownErrors()...)
-		replacedin += expanded.Value + "\n"
-	}
-
-	if err := errors.Join(dedupeErrors(errs)...); err != nil {
+	replaced, err := expand(bytes.NewReader(in), &opts)
+	if err != nil {
 		return err
 	}
 
 	switch opts.UnmarshalerVersion {
 	case "", "2":
-		return yaml2.Unmarshal([]byte(replacedin), out)
+		return yaml2.Unmarshal(replaced, out)
 	case "3":
-		return yaml3.Unmarshal([]byte(replacedin), out)
+		return yaml3.Unmarshal(replaced, out)
 	default:
 		return fmt.Errorf("invalid yaml parser version (need to be 2 or 3)")
 	}
@@ -47,39 +38,23 @@ func Unmarshal(in []byte, out interface{}, optsFncs ...DecoderOption) error {
 // Decode reads the yaml data from the configured reader and decodes the YAML
 // data using a real yaml decoder to z
 func (d *DecoderV2) Decode(z any) error {
-	return replaceAndDecode(z, d.Decoder, &d.pointers, &d.Options)
+	return replaceAndDecode(z, d.Decoder, d.reader)
 }
 
 // Decode reads the yaml data from the configured reader and decodes the YAML
 // data using a real yaml decoder to z
 func (d *DecoderV3) Decode(z any) error {
-	return replaceAndDecode(z, d.Decoder, &d.pointers, &d.Options)
+	return replaceAndDecode(z, d.Decoder, d.reader)
 }
 
-// replaceAndDecode reads the yaml, data, replaces the variables and decodes
-// the resulting yaml
-func replaceAndDecode(z any, yd yamlDecoder, pts *decoderIoPointers, opts *Options) error {
-	varErrs := []error{}
-
-	go func() {
-		for pts.scanner.Scan() {
-			// Replace the lines as we read them
-			expanded := Expand(pts.scanner.Text(), opts.Variables)
-			varErrs = append(varErrs, expanded.unknownErrors()...)
-
-			if _, err := pts.writer.Write([]byte(expanded.Value + "\n")); err != nil {
-				varErrs = append(varErrs, fmt.Errorf("writing susbtituted line %w", err))
-				return
-			}
-		}
-		pts.writer.Close() //nolint:errcheck,gosec
-	}()
-
-	if err := yd.Decode(z); err != nil {
-		varErrs = append(varErrs, err)
-	}
-
-	return errors.Join(dedupeErrors(varErrs)...)
+// replaceAndDecode decodes the next YAML document from the expanding reader,
+// reporting the unknown variables the reader found on the way.
+//
+// The yaml decoders read ahead of the document they decode, so in a stream of
+// several documents an unknown variable may be reported one document early.
+func replaceAndDecode(z any, yd yamlDecoder, r *expandingReader) error {
+	err := yd.Decode(z)
+	return errors.Join(append(r.takeErrors(), err)...)
 }
 
 // dedupeErrors returns a deduplicated list of errors based on their message.
