@@ -36,7 +36,7 @@ func NewDecoder(original io.Reader) *Decoder {
 
 // NewDecoderV2 emulates the NewDecoder method of gopkg.in/yaml.v2.
 func NewDecoderV2(original io.Reader) *DecoderV2 {
-	d := &DecoderV2{Options: defaultOptions}
+	d := &DecoderV2{Options: defaultOptions()}
 	d.reader = newExpandingReader(original, &d.Options)
 	d.Decoder = yaml2.NewDecoder(d.reader)
 	return d
@@ -44,7 +44,7 @@ func NewDecoderV2(original io.Reader) *DecoderV2 {
 
 // NewDecoderV3 emulates the NewDecoder method of gopkg.in/yaml.v3.
 func NewDecoderV3(original io.Reader) *DecoderV3 {
-	d := &DecoderV3{Options: defaultOptions}
+	d := &DecoderV3{Options: defaultOptions()}
 	d.reader = newExpandingReader(original, &d.Options)
 	d.Decoder = yaml3.NewDecoder(d.reader)
 	return d

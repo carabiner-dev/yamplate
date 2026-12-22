@@ -3,9 +3,14 @@
 
 package yamlplate
 
-var defaultOptions = Options{
-	Variables:          map[string]string{},
-	UnmarshalerVersion: "2",
+// defaultOptions returns the options a new decoder starts with. Each call
+// returns a substitution table of its own: a table shared by all decoders
+// would hand the variables written into one of them to every other.
+func defaultOptions() Options {
+	return Options{
+		Variables:          map[string]string{},
+		UnmarshalerVersion: "2",
+	}
 }
 
 // Options control the behavior of the yaml templater

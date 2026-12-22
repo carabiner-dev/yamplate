@@ -173,3 +173,16 @@ func TestDecodeInvalidYaml(t *testing.T) {
 	dec.Options = Options{Variables: map[string]string{"VAL": "]"}}
 	require.Error(t, dec.Decode(&map[string]string{}))
 }
+
+func TestDecodersDoNotShareVariables(t *testing.T) {
+	t.Parallel()
+	first := NewDecoderV3(strings.NewReader("a: 1\n"))
+	first.Options.Variables["SECRET"] = "s3cr3t"
+
+	second := NewDecoderV3(strings.NewReader("leak: ${SECRET}\n"))
+	require.Empty(t, second.Options.Variables)
+	err := second.Decode(&map[string]string{})
+	require.ErrorContains(t, err, `no variable substitution defined for "SECRET"`)
+
+	require.Empty(t, NewDecoder(strings.NewReader("")).Options.Variables)
+}
