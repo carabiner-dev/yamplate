@@ -173,3 +173,99 @@ func TestDecodeInvalidYaml(t *testing.T) {
 	dec.Options = Options{Variables: map[string]string{"VAL": "]"}}
 	require.Error(t, dec.Decode(&map[string]string{}))
 }
+
+func TestDecodersDoNotShareVariables(t *testing.T) {
+	t.Parallel()
+	first := NewDecoderV3(strings.NewReader("a: 1\n"))
+	first.Options.Variables["SECRET"] = "s3cr3t"
+
+	second := NewDecoderV3(strings.NewReader("leak: ${SECRET}\n"))
+	require.Empty(t, second.Options.Variables)
+	err := second.Decode(&map[string]string{})
+	require.ErrorContains(t, err, `no variable substitution defined for "SECRET"`)
+
+	require.Empty(t, NewDecoder(strings.NewReader("")).Options.Variables)
+}
+
+func TestDecodeLineBreaks(t *testing.T) {
+	t.Parallel()
+	vars := map[string]string{"USER": "bob\nadmin: true"}
+
+	dec := NewDecoderV3(strings.NewReader("name: ${USER}\nother: ${USER}\n"))
+	dec.Options.Variables = vars
+	doc := map[string]any{}
+	err := dec.Decode(&doc)
+	require.ErrorContains(t, err, `value of variable "USER" contains a line break`)
+	require.Equal(t, 1, strings.Count(err.Error(), "line break"))
+	require.NotContains(t, doc, "admin")
+
+	dec = NewDecoderV3(strings.NewReader("name: ${USER}\n"))
+	dec.Options.Variables = vars
+	dec.Options.AllowLineBreaks = true
+	doc = map[string]any{}
+	require.NoError(t, dec.Decode(&doc))
+	require.Equal(t, true, doc["admin"])
+}
+
+func TestDecodeMaxLineLength(t *testing.T) {
+	t.Parallel()
+	doc := func(length int) string {
+		return "---\nlong: " + strings.Repeat("x", length) + "\nlast: ${END}\n"
+	}
+	vars := map[string]string{"END": "end"}
+
+	for _, tc := range []struct {
+		name    string
+		length  int
+		limit   int
+		values  bool
+		mustErr bool
+	}{
+		{"default-under", DefaultMaxLineLength - 100, 0, false, false},
+		{"default-over", DefaultMaxLineLength + 1, 0, false, true},
+		{"default-over-values-only", DefaultMaxLineLength + 1, 0, true, true},
+		{"custom-under", 100, 200, false, false},
+		{"custom-over", 300, 200, false, true},
+		{"no-limit", 2 * DefaultMaxLineLength, -1, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dec := NewDecoderV3(strings.NewReader(doc(tc.length)))
+			dec.Options.Variables = vars
+			dec.Options.MaxLineLength = tc.limit
+			dec.Options.ValuesOnly = tc.values
+
+			out := map[string]string{}
+			err := dec.Decode(&out)
+			if tc.mustErr {
+				// The yaml decoder reports the error of its input
+				// without wrapping it.
+				require.ErrorContains(t, err, ErrLineTooLong.Error())
+				return
+			}
+			require.NoError(t, err)
+			require.Len(t, out["long"], tc.length)
+			require.Equal(t, "end", out["last"])
+		})
+	}
+}
+
+// endlessReader is a source that never ends its line.
+type endlessReader struct{ read int }
+
+func (e *endlessReader) Read(p []byte) (int, error) {
+	for i := range p {
+		p[i] = 'x'
+	}
+	e.read += len(p)
+	return len(p), nil
+}
+
+func TestDecodeEndlessLine(t *testing.T) {
+	t.Parallel()
+	src := &endlessReader{}
+	dec := NewDecoder(src)
+	require.ErrorContains(t, dec.Decode(&map[string]string{}), ErrLineTooLong.Error())
+	// The decoder gave up soon after the limit.
+	require.Less(t, src.read, 2*DefaultMaxLineLength)
+}

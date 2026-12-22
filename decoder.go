@@ -23,6 +23,17 @@ type DecoderV3 struct {
 	*yaml3.Decoder
 	Options Options
 	reader  *expandingReader
+
+	// knownFields records the setting of the yaml decoder, to apply it
+	// when decoding values only.
+	knownFields bool
+}
+
+// KnownFields makes keys of the document with no field in the struct being
+// decoded into an error, as in the yaml.v3 decoder.
+func (d *DecoderV3) KnownFields(enable bool) {
+	d.knownFields = enable
+	d.Decoder.KnownFields(enable)
 }
 
 type yamlDecoder interface {
@@ -36,7 +47,7 @@ func NewDecoder(original io.Reader) *Decoder {
 
 // NewDecoderV2 emulates the NewDecoder method of gopkg.in/yaml.v2.
 func NewDecoderV2(original io.Reader) *DecoderV2 {
-	d := &DecoderV2{Options: defaultOptions}
+	d := &DecoderV2{Options: defaultOptions()}
 	d.reader = newExpandingReader(original, &d.Options)
 	d.Decoder = yaml2.NewDecoder(d.reader)
 	return d
@@ -44,7 +55,7 @@ func NewDecoderV2(original io.Reader) *DecoderV2 {
 
 // NewDecoderV3 emulates the NewDecoder method of gopkg.in/yaml.v3.
 func NewDecoderV3(original io.Reader) *DecoderV3 {
-	d := &DecoderV3{Options: defaultOptions}
+	d := &DecoderV3{Options: defaultOptions()}
 	d.reader = newExpandingReader(original, &d.Options)
 	d.Decoder = yaml3.NewDecoder(d.reader)
 	return d
