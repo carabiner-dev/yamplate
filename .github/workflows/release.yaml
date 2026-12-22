@@ -1,4 +1,3 @@
-
 # SPDX-FileCopyrightText: Copyright 2025 Carabiner Systems, Inc
 # SPDX-License-Identifier: Apache-2.0
 ---
@@ -14,38 +13,27 @@ jobs:
     runs-on: ubuntu-latest
 
     permissions:
-      contents: write # needed to write releases 
+      contents: write # needed to write releases
 
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set tag name
-        shell: bash
-        run: |
-          echo "TAG=${GITHUB_REF#refs/*/}" >> $GITHUB_ENV
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v3
-        with:
-          go-version-file: go.mod
-          cache: false  
-          check-latest: true
-  
       - name: Check out code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          persist-credentials: false
           fetch-depth: 1
 
-      - name: Install bom
-        uses: kubernetes-sigs/release-actions/setup-bom@b5b8280a60e6e20607f77068011269b982c60971 # v0.4.5
-
       - name: Generate SBOM
-        shell: bash
-        run: |
-          bom generate --format=json -o /tmp/yamlplate-$TAG.spdx.json .
+        id: sbom
+        uses: carabiner-dev/actions/sbom/source@2f56fd66c5ef961f72bca3dbacbbfbd9acc717ee # v1.3.2
+        with:
+          format: spdx3
+          output-path: /tmp
+          codebases: "golang:." # Only generate the SBOM for the main go codebase
 
       - name: Publish Release
         uses: kubernetes-sigs/release-actions/publish-release@b5b8280a60e6e20607f77068011269b982c60971 # v0.4.5
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
-          assets: "/tmp/yamlplate-$TAG.spdx.json"
+          assets: ${{ steps.sbom.outputs.files }}
           sbom: false
