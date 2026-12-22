@@ -23,6 +23,12 @@ type Options struct {
 	// does not affect the Decoder object as those embed the
 	// real yaml decoder each has its own type.
 	UnmarshalerVersion string
+
+	// AllowLineBreaks lets the value of a variable span lines. Values are
+	// written into the YAML text before it is parsed, so a value with a
+	// line break can add keys to the document: by default, reading a
+	// variable with such a value is an error.
+	AllowLineBreaks bool
 }
 
 type DecoderOption func(*Options)
@@ -41,5 +47,15 @@ func WithVariables(vars map[string]string) DecoderOption {
 func WithUnmarshalerVersion(version string) DecoderOption {
 	return func(opts *Options) {
 		opts.UnmarshalerVersion = version
+	}
+}
+
+// WithLineBreaks allows the values of variables to contain line breaks.
+// Values are written into the YAML text before it is parsed: allow line
+// breaks only when every value comes from a source as trusted as the
+// template itself.
+func WithLineBreaks(allow bool) DecoderOption {
+	return func(opts *Options) {
+		opts.AllowLineBreaks = allow
 	}
 }

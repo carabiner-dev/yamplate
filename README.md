@@ -61,6 +61,22 @@ symbols table, both `decoder.Decode` and `Unmarshal()` will return an error.
 To write a literal `${VAR}` escape it with a second dollar sign: `$${VAR}` is
 not a variable and is read as `${VAR}`.
 
+## Values are template text
+
+The decoders and `Unmarshal()` write the values into the YAML text before it is
+parsed, so a value is read as YAML, not as data: `[a, b]` becomes a list, a
+`#` starts a comment and, inside a flow mapping (`{name: ${USER}}`), a comma
+starts another key. Only use values from a source you trust as much as the
+template itself.
+
+Values with a line break are refused, as they could add keys to the document:
+reading a variable with such a value is an error. To allow them set
+`Options.AllowLineBreaks` in a decoder or pass `WithLineBreaks(true)` to
+`Unmarshal()`.
+
+To substitute values from an untrusted source, parse the YAML first and expand
+its strings with `Expand()`, which treats values as plain data.
+
 ## Expanding strings
 
 The substitution engine is also available on plain strings, for programs that

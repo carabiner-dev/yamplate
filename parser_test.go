@@ -90,3 +90,41 @@ func TestUnmarshal(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalLineBreaks(t *testing.T) {
+	t.Parallel()
+	type config struct {
+		Name  string `yaml:"name"`
+		Admin bool   `yaml:"admin"`
+	}
+	const data = "name: ${USER}\n"
+
+	for _, br := range []string{"\n", "\r", "\r\n", "\u0085", "\u2028", "\u2029"} {
+		for _, version := range []string{"2", "3"} {
+			sut := config{}
+			err := Unmarshal(
+				[]byte(data), &sut, WithUnmarshalerVersion(version),
+				WithVariables(map[string]string{"USER": "bob" + br + "admin: true"}),
+			)
+			require.ErrorContains(t, err, `value of variable "USER" contains a line break`, "%q", br)
+			require.False(t, sut.Admin)
+		}
+	}
+
+	// A variable that is not used is not checked, nor is an escaped one.
+	sut := config{}
+	require.NoError(t, Unmarshal(
+		[]byte("name: $${USER} ${OTHER}\n"), &sut, WithUnmarshalerVersion("3"),
+		WithVariables(map[string]string{"USER": "bob\nadmin: true", "OTHER": "x"}),
+	))
+	require.Equal(t, "${USER} x", sut.Name)
+
+	// Line breaks are written out when the caller allows them.
+	sut = config{}
+	require.NoError(t, Unmarshal(
+		[]byte(data), &sut, WithUnmarshalerVersion("3"), WithLineBreaks(true),
+		WithVariables(map[string]string{"USER": "bob\nadmin: true"}),
+	))
+	require.Equal(t, "bob", sut.Name)
+	require.True(t, sut.Admin)
+}

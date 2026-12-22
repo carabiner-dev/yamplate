@@ -6,8 +6,14 @@ package yamlplate
 import (
 	"bufio"
 	"errors"
+	"fmt"
 	"io"
+	"strings"
 )
+
+// lineBreaks are the characters YAML reads as the end of a line: line feed,
+// carriage return, next line, line separator and paragraph separator.
+const lineBreaks = "\n\r\u0085\u2028\u2029"
 
 // expandingReader reads its source line by line, expanding the variables of
 // each line as it is read. Lines are expanded in the goroutine that reads, so
@@ -22,7 +28,8 @@ type expandingReader struct {
 	// pending is the part of the last expanded line not yet read.
 	pending []byte
 
-	// errs collects the errors of the unknown variables found so far.
+	// errs collects the errors of the variables read so far: those that
+	// are unknown and those whose value is not allowed.
 	errs []error
 
 	// err is the error that ended the source, io.EOF at its end.
@@ -55,6 +62,13 @@ func (r *expandingReader) Read(p []byte) (int, error) {
 			continue
 		}
 
+		// A line using a value that is not allowed is passed on as written.
+		if errs := r.checkValues(line); len(errs) > 0 {
+			r.errs = append(r.errs, errs...)
+			r.pending = []byte(line)
+			continue
+		}
+
 		expanded := Expand(line, r.opts.Variables)
 		r.errs = append(r.errs, expanded.unknownErrors()...)
 		r.pending = []byte(expanded.Value)
@@ -65,8 +79,25 @@ func (r *expandingReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
-// takeErrors returns the errors of the unknown variables found since the last
-// call, each one once.
+// checkValues returns an error for each variable of the line whose value has
+// a line break, unless the options allow them. Written into the text, such a
+// value would continue on a line of its own, where it can add keys to the
+// document.
+func (r *expandingReader) checkValues(line string) []error {
+	if r.opts.AllowLineBreaks {
+		return nil
+	}
+	var errs []error
+	for _, name := range Variables(line) {
+		if strings.ContainsAny(r.opts.Variables[name], lineBreaks) {
+			errs = append(errs, fmt.Errorf("value of variable %q contains a line break", name))
+		}
+	}
+	return errs
+}
+
+// takeErrors returns the errors found since the last call (unknown variables,
+// values that are not allowed), each one once.
 func (r *expandingReader) takeErrors() []error {
 	errs := dedupeErrors(r.errs)
 	r.errs = nil

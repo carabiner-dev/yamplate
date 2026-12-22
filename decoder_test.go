@@ -186,3 +186,23 @@ func TestDecodersDoNotShareVariables(t *testing.T) {
 
 	require.Empty(t, NewDecoder(strings.NewReader("")).Options.Variables)
 }
+
+func TestDecodeLineBreaks(t *testing.T) {
+	t.Parallel()
+	vars := map[string]string{"USER": "bob\nadmin: true"}
+
+	dec := NewDecoderV3(strings.NewReader("name: ${USER}\nother: ${USER}\n"))
+	dec.Options.Variables = vars
+	doc := map[string]any{}
+	err := dec.Decode(&doc)
+	require.ErrorContains(t, err, `value of variable "USER" contains a line break`)
+	require.Equal(t, 1, strings.Count(err.Error(), "line break"))
+	require.NotContains(t, doc, "admin")
+
+	dec = NewDecoderV3(strings.NewReader("name: ${USER}\n"))
+	dec.Options.Variables = vars
+	dec.Options.AllowLineBreaks = true
+	doc = map[string]any{}
+	require.NoError(t, dec.Decode(&doc))
+	require.Equal(t, true, doc["admin"])
+}
